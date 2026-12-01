@@ -2,6 +2,7 @@ package com.zillit.automation.pages;
 
 import io.appium.java_client.AppiumBy;
 import io.appium.java_client.android.AndroidDriver;
+import org.openqa.selenium.By;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 
@@ -41,10 +42,18 @@ public class ToolsPage extends BasePage {
         }
     }
 
+    /**
+     * The Tools list is on screen: its search box ({@code searchEt}) or its list ({@code recTools}). The "Search tools"
+     * hint and the PRODUCTION / ADMIN headers are only fallbacks: the tab keeps the last search (e.g. "Cost Report"),
+     * which hides all three (23 Nov: every Cost Report case after ACR-01 was skipped as "the Tools list didn't load"
+     * while the list was on screen).
+     */
     public boolean isLoaded(Duration timeout) {
-        return textShown("Search tools", timeout)
-                || textShown("PRODUCTION", Duration.ofSeconds(2))
-                || textShown("ADMIN", Duration.ofSeconds(2));
+        return isVisible("searchEt", timeout)
+                || isVisible("recTools", Duration.ofSeconds(2))
+                || textShown("Search tools", Duration.ofSeconds(2))
+                || textShown("PRODUCTION", Duration.ofSeconds(1))
+                || textShown("ADMIN", Duration.ofSeconds(1));
     }
 
     // ---------------- search (searchEt) ----------------
@@ -267,6 +276,7 @@ public class ToolsPage extends BasePage {
 
     /** Confirm the "disable tool" warning dialog (Yes). */
     public boolean confirmDisableDialog(Duration timeout) {
+        com.zillit.automation.core.LeaveGuard.refuseIfShown(driver, "confirmDisableDialog");
         long deadline = System.currentTimeMillis() + timeout.toMillis();
         while (System.currentTimeMillis() < deadline) {
             try {
@@ -303,17 +313,58 @@ public class ToolsPage extends BasePage {
     }
 
     /** Open a tool module by its exact (case-insensitive) label. */
+    /** Set by {@link #openModule}: the row was listed, but tapping it left the app on Tools (no Viewing). */
+    public boolean listedButClosed;
+
+    /**
+     * Tools is still showing, with nothing opened: its search box and the row, and no dialog over them. A dialog
+     * counts as opened: "Account Hub" / "Budget Builder" answer the tap with "Available on web only" over the Tools
+     * list (23 Nov: missing that made those rows read as "doesn't open").
+     */
+    private boolean stillOnTools(String rowSel) {
+        try {
+            if (!driver.findElements(By.id("android:id/alertTitle")).isEmpty()
+                    || !driver.findElements(byId("alertTitle")).isEmpty()
+                    || !driver.findElements(By.id("android:id/message")).isEmpty()
+                    || !driver.findElements(By.id("android:id/button1")).isEmpty()
+                    || !driver.findElements(AppiumBy.androidUIAutomator("new UiSelector().text(\"Available on web only\")")).isEmpty()) {
+                return false;
+            }
+            return !driver.findElements(byId("searchEt")).isEmpty()
+                    && !driver.findElements(AppiumBy.androidUIAutomator(rowSel)).isEmpty();
+        } catch (WebDriverException e) {
+            return false;
+        }
+    }
+
     public boolean openModule(String name) {
         // Match the ROW label TextView only — NOT the search EditText, whose text
         // also equals the typed module name (that would just re-focus the search).
         String rowSel = "new UiSelector().className(\"android.widget.TextView\")"
                 + ".textMatches(\"(?i)" + name + "\")";
+        listedButClosed = false;
         long deadline = System.currentTimeMillis() + 8000;
         while (System.currentTimeMillis() < deadline) {
             try {
                 driver.findElement(AppiumBy.androidUIAutomator(rowSel)).click();
                 sleep(1500);
-                return true;
+                if (!stillOnTools(rowSel)) return true;
+                // Still on Tools with the row: hide the keyboard (the first tap can go to it) and tap once more.
+                try {
+                    driver.hideKeyboard();
+                } catch (WebDriverException ignored) {
+                }
+                sleep(500);
+                try {
+                    driver.findElement(AppiumBy.androidUIAutomator(rowSel)).click();
+                } catch (WebDriverException ignored) {
+                }
+                sleep(2000);
+                if (!stillOnTools(rowSel)) return true;
+                // Listed, but the tap doesn't open it: the user lacks the tool's Viewing (the app shows only a toast,
+                // unreadable on Android 12+). Seen 23 Nov on A001T for Crew DOOD and Talent Deals before SEED.
+                listedButClosed = true;
+                return false;
             } catch (WebDriverException notYet) {
                 try {
                     driver.findElement(AppiumBy.androidUIAutomator(

@@ -1,6 +1,8 @@
 package com.zillit.automation.tests;
 
+import com.zillit.automation.core.AppLock;
 import com.zillit.automation.core.Config;
+import com.zillit.automation.core.LeaveGuard;
 import com.zillit.automation.core.DriverFactory;
 import com.zillit.automation.pages.BottomNavPage;
 import com.zillit.automation.pages.HomeChatPage;
@@ -83,7 +85,8 @@ class TwoUserChatTest {
 
         A = new Dev(DriverFactory.create(aUdid, 8200), "A");
         B = new Dev(DriverFactory.create(bUdid, 8210), "B");
-        pkg = A.driver.getCurrentPackage();
+        // Not the foreground package: the app's lock prompt (a system window) can be in front at launch.
+        pkg = DriverFactory.appPackageOf(A.driver);
 
         String unit = Config.get("zillit.unit");
         boolean a = enterUnit(A, unit);
@@ -408,11 +411,14 @@ class TwoUserChatTest {
             d.driver.executeScript("mobile: activateApp", Map.of("appId", pkg));
         } catch (WebDriverException ignored) {
         }
+        AppLock.waitIfLocked(d.driver, d.name);
         enterUnit(d, Config.get("zillit.unit"));
     }
 
     /** Collapses the Android notification shade if a gesture pulled it down. */
     private void collapseShade(AndroidDriver d) {
+        // A locked phone or app lock also reads as "not in the app": hand it to the person (AppLock).
+        AppLock.waitIfLocked(d, null);
         try {
             String focus = d.getCurrentPackage();
             // If we're not in the app (shade/systemui on top), bring the app back.
@@ -456,6 +462,8 @@ class TwoUserChatTest {
         try {
             long deadline = System.currentTimeMillis() + 90_000;
             while (System.currentTimeMillis() < deadline) {
+                // A locked phone or the app's lock (shows at every start): ask the person and wait (AppLock).
+                AppLock.waitIfLocked(drv, d.name);
                 dismiss(drv);
                 if (isPresent(drv, "bottomNavigation") || isPresent(drv, "projectListRecyclerView")
                         || isPresent(drv, "start_project_btn") || isPresent(drv, "recTab")) {
@@ -481,6 +489,7 @@ class TwoUserChatTest {
     }
 
     private boolean confirmYes(AndroidDriver d, Duration total) {
+        LeaveGuard.refuseIfShown(d, "confirmYes");
         long deadline = System.currentTimeMillis() + total.toMillis();
         var confirm = AppiumBy.androidUIAutomator("new UiSelector().textMatches(\"(?i)(yes|confirm|ok)\")");
         while (System.currentTimeMillis() < deadline) {
@@ -495,7 +504,10 @@ class TwoUserChatTest {
     }
 
     private boolean dismiss(AndroidDriver d) {
-        boolean any = false;
+        // As BaseTest / Phone: a locked phone or app lock is handed to the person first (AppLock).
+        boolean any = AppLock.waitIfLocked(d, null);
+        any |= LeaveGuard.dismiss(d);
+        any |= com.zillit.automation.core.FirstRunGuard.dismiss(d);
         for (int i = 0; i < 8; i++) {
             if (clickId(d, "tvContinue")) { any = true; continue; }
             if (clickText(d, "(?i)(allow all.*|allow|while using the app|"

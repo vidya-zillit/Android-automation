@@ -33,7 +33,7 @@ import java.util.Map;
  * automatically when the app is found logged in.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@ExtendWith(FailureScreenshot.class)
+@ExtendWith({Watchdog.class, FailureScreenshot.class})
 public abstract class BaseTest {
 
     public enum Landing { START_AND_JOIN, PROJECT_LIST, BOTTOM_NAV, UNKNOWN }
@@ -46,7 +46,7 @@ public abstract class BaseTest {
     @BeforeAll
     void startSession() {
         driver = DriverFactory.create();
-        appPackage = driver.getCurrentPackage();
+        appPackage = DriverFactory.appPackageOf(driver);
         // Nudge past any leftover editor/gallery/preview screen from a prior run
         // WITHOUT a full relaunch (a relaunch re-hits splash + the app-lock alert
         // + slow API routing, which stalls landing detection). A few back presses
@@ -57,6 +57,9 @@ public abstract class BaseTest {
     /** Presses back a few times if the app is on a non-landing (media) screen. */
     private void unwindStrayScreens() {
         for (int i = 0; i < 4; i++) {
+            // A back press would cancel the app's lock prompt, and a locked phone ignores it:
+            // ask the person to unlock and wait (AppLock).
+            AppLock.waitIfLocked(driver, null);
             if (isPresent(byAppId("bottomNavigation"))
                     || isPresent(byAppId("projectListRecyclerView"))
                     || isPresent(byAppId("start_project_btn"))) {
@@ -147,6 +150,18 @@ public abstract class BaseTest {
         long nextActivate = 0;
         long nextBack = System.currentTimeMillis() + 8000; // give the app time to settle first
         while (System.currentTimeMillis() < deadline) {
+            // A locked phone, or the app's lock (a system prompt, so the foreground
+            // package reads com.android.systemui): ask the person to unlock and wait,
+            // before the self-heal below re-activates the app or presses back, which
+            // would cancel the prompt.
+            if (AppLock.waitIfLocked(driver, null)) {
+                // Just unlocked: for a moment the foreground isn't Zillit (the system prompt closing). Re-opening it
+                // now restarts Splash, which locks again — a loop the person can't get out of (A001T, 24 Nov). Let the
+                // app settle; no re-open and no back press for 15 s.
+                nextActivate = System.currentTimeMillis() + 15_000;
+                nextBack = System.currentTimeMillis() + 15_000;
+                continue;
+            }
             // Self-heal: if a prior run left the app backgrounded (on the
             // launcher / a system screen), the landing never appears. Re-foreground
             // it. Throttled so we don't spam activateApp every loop.
@@ -170,6 +185,13 @@ public abstract class BaseTest {
             if (isPresent(startAndJoin) && !isPresent(projectList)) {
                 return Landing.START_AND_JOIN;
             }
+            // A screen left with edits asks "Unsaved changes" (Save / Discard / Cancel) on Back, and the next Back only closes
+            // it, so the unwinding below went round in circles (24 Nov: Payroll and Time Card Review never found a landing
+            // after the Weekly time card). Discarded, never saved: a start-up must not save another class's leftovers.
+            if (clickIfPresent(AppiumBy.androidUIAutomator(
+                    "new UiSelector().clickable(true).textMatches(\"(?i)(discard|discard changes|don't save|do not save)\")"))) {
+                continue;
+            }
             // Self-heal #2: a prior class can foreground a deep sub-screen (e.g. an
             // email folder) with no landing marker. Periodically press back to
             // unwind toward a landing while we're in-app.
@@ -183,6 +205,14 @@ public abstract class BaseTest {
         }
         throw new IllegalStateException(
                 "No known landing screen appeared within " + timeoutSeconds + "s");
+    }
+
+    /**
+     * A locked phone or Zillit app: asks the person (QA Agents, or the terminal) to unlock it and waits
+     * ({@link AppLock}). True when something was locked. For subclasses that re-activate the app themselves.
+     */
+    protected boolean waitIfLocked() {
+        return AppLock.waitIfLocked(driver, null);
     }
 
     protected By byAppId(String id) {
@@ -225,11 +255,17 @@ public abstract class BaseTest {
      * Notifications" sheet (CONTINUE), Android system permission dialogs (Allow
      * / While using the app / Only this time — e.g. mic, camera, media,
      * location, contacts) and the Google "Location Accuracy" sheet (No thanks).
-     * Safe anytime — a no-op when none are present. Returns true if it dismissed
+     * A locked phone or app lock is handed to the person first ({@link AppLock}: asked
+     * through QA Agents, then waited for). Safe anytime — a no-op when none are present. Returns true if it dismissed
      * at least one prompt.
      */
     protected boolean dismissPermissionPrompts() {
-        boolean any = false;
+        // A locked phone or the app's lock first (it shows at every app start): ask and wait.
+        boolean any = AppLock.waitIfLocked(driver, null);
+        // A stray tap on Settings → "Leave This Project": close it with No, never Yes (LeaveGuard).
+        any |= LeaveGuard.dismiss(driver);
+        // First-run dialogs (Tutorial, "Incoming calls may not ring"): declined, never accepted (FirstRunGuard).
+        any |= FirstRunGuard.dismiss(driver);
         By inAppContinue = byAppId("tvContinue");
         // Grant buttons: "Allow", "Allow all", "Allow all the time", "While using
         // the app", "Only this time" (full-match; "Don't allow" is NOT matched).
@@ -255,6 +291,7 @@ public abstract class BaseTest {
      * confirm), then Delete / OK / Confirm. Returns true if it clicked one.
      */
     protected boolean confirmYesDialog(Duration total) {
+        LeaveGuard.refuseIfShown(driver, "confirmYesDialog");
         // Poll ONLY for the confirm button ("Yes"/"Confirm"/"OK"). Deliberately
         // NOT "Delete": that is the *trigger* (long-press menu / multi-select
         // top-bar) that OPENS this dialog — clicking it just re-opens the popup
@@ -328,6 +365,21 @@ public abstract class BaseTest {
                         java.nio.file.StandardOpenOption.CREATE,
                         java.nio.file.StandardOpenOption.APPEND);
             } catch (Exception ignored) { }
+        }
+    }
+
+    /**
+     * A passing case's last screen, as {@code build/screenshots/PASSED__<class>__<method>.png} (same naming as the
+     * FAILED__ / SKIPPED__ shots QA Agents copies into a run). No page source and no manifest.tsv line: the local
+     * report (tools/make-report.mjs) shows manifest shots as "Screen at the moment of failure".
+     */
+    void capturePassed(String cls, String method) {
+        try {
+            Path dir = Paths.get("build", "screenshots");
+            Files.createDirectories(dir);
+            Files.write(dir.resolve("PASSED__" + cls + "__" + method + ".png"), driver.getScreenshotAs(OutputType.BYTES));
+        } catch (Exception ignored) {
+            // best-effort evidence only
         }
     }
 

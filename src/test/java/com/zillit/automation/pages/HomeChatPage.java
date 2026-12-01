@@ -518,6 +518,7 @@ public class HomeChatPage extends BasePage {
         if (!tapMenuOption("Forward")) return false;
         sleepQuiet(800);
         // "Are you sure you want to forward?" → Yes/Forward
+        com.zillit.automation.core.LeaveGuard.refuseIfShown(driver, "the forward confirm");
         try {
             driver.findElement(AppiumBy.androidUIAutomator(
                     "new UiSelector().clickable(true).textMatches(\"(?i)(yes|forward)\")")).click();

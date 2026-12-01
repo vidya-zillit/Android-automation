@@ -61,6 +61,40 @@ public class ProjectListPage extends BasePage {
     }
 
     /** Taps the row of the first project whose name contains the given text. */
+    /**
+     * Taps the project named exactly {@code name}: its tile reads "{name}" or "{name} - {role}" (e.g. "- Admin"),
+     * ignoring case. Never a project whose name only CONTAINS it (23 Nov: "ZL Account Hub Test - Admin" was taken
+     * for "Account Hub Test", a different project). False when the list has no such tile.
+     */
+    public boolean tapProjectExact(String name) {
+        java.util.regex.Pattern exact = java.util.regex.Pattern.compile(
+                "(?i)^\\s*" + java.util.regex.Pattern.quote(name.trim()) + "(\\s+-\\s+.+)?\\s*$");
+        for (WebElement label : driver.findElements(byId("projectNameText"))) {
+            String shown = label.getText();
+            if (shown == null || !exact.matcher(shown).matches()) continue;
+            try {
+                // Click the whole row — the click listener lives on the holder, not the text label.
+                driver.findElement(io.appium.java_client.AppiumBy.xpath(
+                        "//*[contains(@resource-id,'projectNameText') and @text=\"" + shown
+                                + "\"]/ancestor::*[contains(@resource-id,'projectHolder')]")).click();
+            } catch (WebDriverException e) {
+                label.click();
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /** Every project tile's text on the list now (for failure messages). */
+    public java.util.List<String> projectTiles() {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            for (WebElement label : driver.findElements(byId("projectNameText"))) out.add(String.valueOf(label.getText()).trim());
+        } catch (WebDriverException ignored) {
+        }
+        return out;
+    }
+
     public boolean tapProject(String nameContains) {
         for (WebElement label : driver.findElements(byId("projectNameText"))) {
             String name = label.getText();

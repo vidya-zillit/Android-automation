@@ -252,6 +252,7 @@ public class CcChatThreadPage extends BasePage {
 
     /** Taps a Yes/OK/Confirm/Delete button in a plain confirmation dialog. */
     public boolean confirmYes(Duration timeout) {
+        com.zillit.automation.core.LeaveGuard.refuseIfShown(driver, "confirmYes");
         long deadline = System.currentTimeMillis() + timeout.toMillis();
         By yes = AppiumBy.androidUIAutomator(
                 "new UiSelector().clickable(true).textMatches(\"(?i)(yes|ok|confirm|delete)\")");

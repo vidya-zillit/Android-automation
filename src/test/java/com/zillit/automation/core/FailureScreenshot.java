@@ -25,11 +25,28 @@ public class FailureScreenshot implements TestWatcher {
     }
 
     /**
+     * A passing case leaves its last screen too ({@code PASSED__<TestClass>__<testMethod>.png}), so a pass has
+     * evidence (QA run 2026-11-23_180808: the supervisor doubted two passes that saved no screenshot). Not in the
+     * manifest: that one feeds the failure report.
+     */
+    @Override
+    public void testSuccessful(ExtensionContext context) {
+        Optional<Object> instance = context.getTestInstance();
+        if (instance.isEmpty() || !(instance.get() instanceof BaseTest test)) return;
+        test.capturePassed(context.getTestClass().map(Class::getSimpleName).orElse("Unknown"),
+                context.getTestMethod().map(java.lang.reflect.Method::getName).orElse("unknown"));
+    }
+
+    /**
      * An aborted test is a SKIP (a failed {@code assumeTrue}), not a defect — but a
      * shot still helps explain WHY the precondition wasn't met.
      */
     @Override
     public void testAborted(ExtensionContext context, Throwable cause) {
+        // Gradle reports a skipped test without its exception, so the reason goes to the test's output, where QA
+        // Agents reads it (android.ts androidResult; 23 Nov: seven Cost Report skips showed no reason).
+        String why = cause == null || cause.getMessage() == null ? "" : cause.getMessage().replaceFirst("^Assumption failed:\\s*", "");
+        System.out.println(">>> SKIPPED: " + (why.isBlank() ? "(no reason given)" : why.replace('\n', ' ')));
         capture(context, "SKIPPED");
     }
 

@@ -16,7 +16,14 @@ public final class DriverFactory {
     }
 
     public static AndroidDriver create() {
-        return create(Config.has("zillit.udid") ? Config.get("zillit.udid") : null, 0);
+        // zillit.systemPort (ZILLIT_SYSTEM_PORT): the base session's UiAutomator2 port, for a second run on another phone at
+        // the same time (25 Nov: a Samsung-only lane beside the Nothing phone's run, which uses the default 8200).
+        int port = 0;
+        try {
+            port = Config.has("zillit.systemPort") ? Integer.parseInt(Config.get("zillit.systemPort").trim()) : 0;
+        } catch (NumberFormatException ignored) {
+        }
+        return create(Config.has("zillit.udid") ? Config.get("zillit.udid") : null, port);
     }
 
     /**
@@ -35,7 +42,9 @@ public final class DriverFactory {
 
         UiAutomator2Options options = new UiAutomator2Options()
                 .setDeviceName(Config.get("zillit.deviceName"))
-                .setNewCommandTimeout(Duration.ofSeconds(120))
+                // Idle limit per session. The multi-device module suites leave a device idle while
+                // another device or the web works, so config.properties raises it (zillit.newCommandTimeout).
+                .setNewCommandTimeout(Duration.ofSeconds(newCommandTimeoutSeconds()))
                 .setAdbExecTimeout(Duration.ofSeconds(60))
                 .setAutoGrantPermissions(true)
                 .setNoReset(noReset);
@@ -73,9 +82,34 @@ public final class DriverFactory {
         }
 
         try {
-            return new AndroidDriver(new URL(Config.get("zillit.serverUrl")), options);
+            // Every command feeds the per-case stall watchdog's clock (and a stalled case's thread can't send any).
+            return new AndroidDriver(io.appium.java_client.AppiumClientConfig.defaultConfig()
+                    .baseUrl(new URL(Config.get("zillit.serverUrl"))).withFilter(Watchdog.FILTER), options);
         } catch (MalformedURLException e) {
             throw new IllegalStateException("Bad Appium server URL: " + Config.get("zillit.serverUrl"), e);
+        }
+    }
+
+    /**
+     * The app under test's package: zillit.appPackage when set, else the session's appPackage capability (read from
+     * the APK), else the foreground package. Not the foreground package first: at launch the app's lock prompt
+     * (a system window, {@link AppLock}) can be in front and read as com.android.systemui.
+     */
+    public static String appPackageOf(AndroidDriver driver) {
+        if (Config.has("zillit.appPackage")) return Config.get("zillit.appPackage");
+        try {
+            Object cap = driver.getCapabilities().getCapability("appPackage");
+            if (cap != null && !String.valueOf(cap).isBlank()) return String.valueOf(cap);
+        } catch (RuntimeException ignored) {
+        }
+        return driver.getCurrentPackage();
+    }
+
+    private static long newCommandTimeoutSeconds() {
+        try {
+            return Long.parseLong(configOrDefault("zillit.newCommandTimeout", "120"));
+        } catch (NumberFormatException e) {
+            return 120;
         }
     }
 

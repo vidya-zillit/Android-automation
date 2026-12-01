@@ -102,6 +102,8 @@ abstract class CcBaseTest extends BaseTest {
             }
         } catch (WebDriverException ignored) {
         }
+        // A locked phone or app lock reads as "not in the app": hand it to the person first (AppLock).
+        waitIfLocked();
         try {
             String pkg = driver.getCurrentPackage();
             if (pkg == null || !pkg.equals(appPackage)) {

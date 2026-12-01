@@ -87,6 +87,29 @@ elif [[ "${1:-}" == "--recce" ]]; then
   # RECCE ONLY — the location-scout module: list/search/filters, create form +
   # publish validation, drafts, stops, personnel, location picker, detail, delete.
   GRADLE_ARGS+=(--tests 'com.zillit.automation.tests.RecceTest')
+elif [[ "${1:-}" == "--account-hub" ]]; then
+  # The 14 Account Hub / AD modules in "Account Hub Test". Role slots user2 / user3
+  # need extra devices (ZILLIT_USER2_UDID / ZILLIT_USER3_UDID); writes need
+  # ZILLIT_ALLOW_DATA_CHANGES=true; the web side needs ZILLIT_WEB_PROFILE (a signed-in
+  # QA Agents web profile). See README "Account Hub modules".
+  GRADLE_ARGS+=(--tests 'com.zillit.automation.tests.PayrollTest'
+                --tests 'com.zillit.automation.tests.CostReportTest'
+                --tests 'com.zillit.automation.tests.TimecardWeeklyTest'
+                --tests 'com.zillit.automation.tests.TimecardDailyLoginTest'
+                --tests 'com.zillit.automation.tests.TimecardCompleterTest'
+                --tests 'com.zillit.automation.tests.TimecardEntriesTest'
+                --tests 'com.zillit.automation.tests.TimecardReviewTest'
+                --tests 'com.zillit.automation.tests.AdDashboardTest'
+                --tests 'com.zillit.automation.tests.SupportingArtistesTest'
+                --tests 'com.zillit.automation.tests.PettyCash*Test'
+                --tests 'com.zillit.automation.tests.ExpenseCardsTest'
+                --tests 'com.zillit.automation.tests.PurchaseOrderTest'
+                --tests 'com.zillit.automation.tests.InvoicesTest'
+                --tests 'com.zillit.automation.tests.DealMemoTest'
+                --tests 'com.zillit.automation.tests.TalentDealsTest'
+                --tests 'com.zillit.automation.tests.CrewDoodTest'
+                --tests 'com.zillit.automation.tests.AssetRegisterTest'
+                --tests 'com.zillit.automation.tests.AccountHubTest')
 elif [[ "${1:-}" == "--recce-pagination" ]]; then
   # PAGINATION stress: seed N recces (ZILLIT_RECCE_COUNT, default 120) then verify
   # every one is reachable by scrolling. Black-box — needs only the APK.

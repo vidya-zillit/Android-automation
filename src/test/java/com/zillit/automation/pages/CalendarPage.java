@@ -113,6 +113,7 @@ public class CalendarPage extends BasePage {
             return;
         }
         // Non-recurring confirm dialog (btnDelete) or a generic yes/delete/ok.
+        com.zillit.automation.core.LeaveGuard.refuseIfShown(driver, "the calendar delete confirm");
         try {
             new WebDriverWait(driver, Duration.ofSeconds(5))
                     .until(ExpectedConditions.elementToBeClickable(AppiumBy.androidUIAutomator(
